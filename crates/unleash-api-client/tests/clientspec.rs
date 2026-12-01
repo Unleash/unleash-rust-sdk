@@ -82,6 +82,23 @@ mod tests {
         tests: Tests,
     }
 
+    #[derive(Debug, Deserialize)]
+    struct SpecPackage {
+        version: String,
+    }
+
+    #[test]
+    fn spec_under_test_matches_reported_spec_version(
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
+        let package = fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../client-specification/package.json"),
+        )?;
+        let package: SpecPackage = serde_json::from_slice(&package)?;
+        assert_eq!(package.version, unleash_yggdrasil::SUPPORTED_SPEC_VERSION);
+        Ok(())
+    }
+
     #[test]
     fn test_client_specification() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>>
     {
