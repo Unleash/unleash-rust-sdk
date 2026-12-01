@@ -171,6 +171,10 @@ impl<T: Transport> Http<T> {
                 self.connection_id.clone(),
             ),
             ("unleash-instanceid".to_string(), self.instance_id.clone()),
+            (
+                "unleash-client-spec".to_string(),
+                unleash_yggdrasil::SUPPORTED_SPEC_VERSION.to_string(),
+            ),
         ];
         if let Some(authorization) = &self.authorization {
             headers.push(("authorization".to_string(), authorization.clone()));
@@ -185,6 +189,77 @@ impl<T: Transport> Http<T> {
             url: endpoint.to_string(),
             headers,
             body,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct RecordingTransport {
+        requests: Mutex<Vec<Request>>,
+    }
+
+    #[async_trait]
+    impl Transport for RecordingTransport {
+        async fn execute(&self, request: Request) -> Result<Response, anyhow::Error> {
+            self.requests.lock().unwrap().push(request);
+            Ok(Response {
+                status: 200,
+                headers: Vec::new(),
+                body: b"{}".to_vec(),
+            })
+        }
+    }
+
+    fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
+        request
+            .headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    #[tokio::test]
+    async fn every_request_reports_the_engines_client_spec_version() {
+        let transport = Arc::new(RecordingTransport::default());
+        let http = Http::new(
+            transport.clone(),
+            "app".into(),
+            "instance".into(),
+            "connection".into(),
+            None,
+        );
+
+        http.get_json::<serde_json::Value>(
+            "http://localhost/api/client/features",
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        http.post_json(
+            "http://localhost/api/client/metrics",
+            serde_json::json!({}),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        for request in requests.iter() {
+            assert_eq!(
+                header(request, "unleash-client-spec"),
+                Some(unleash_yggdrasil::SUPPORTED_SPEC_VERSION),
+                "{:?} {}",
+                request.method,
+                request.url
+            );
         }
     }
 }
